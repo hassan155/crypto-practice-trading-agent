@@ -13,6 +13,9 @@ venv/
 # agent's own live data, created on first run
 state/
 
-# NOVA workspace and project metadata (local only)
-.nova/
+# NOVA workspace and project metadata (local only). The project's shared
+# NOVA settings file is the exception: it is committed, so the auto-push
+# config travels with the repo.
+.nova/*
+!.nova/settings.json
 .nova-work/
