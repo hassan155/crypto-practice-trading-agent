@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Local environment files — API keys stay in the environment, never in files
+.env
+.env.*
+
+# Runtime state: balances, open positions, decisions and trade logs are the
+# agent's own live data, created on first run
+state/
+
+# NOVA workspace and project metadata (local only)
+.nova/
+.nova-work/

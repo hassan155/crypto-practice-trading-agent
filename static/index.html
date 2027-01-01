@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Practice Trading Agent — Binance Spot Testnet</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪙</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <div class="banner">
+    <span class="dot"></span>
+    <span class="title">PRACTICE MODE · BINANCE SPOT TESTNET · TEST MONEY ONLY</span>
+    <span class="note">no real funds — testnet.binance.vision</span>
+  </div>
+
+  <div class="wrap">
+
+    <h1>Crypto Practice Trading Agent
+      <span class="sub">SMA 9/21 crossover on 1-minute candles · BTCUSDT &amp; ETHUSDT · auto-trades free test money</span>
+    </h1>
+
+    <div id="app">
+      <div class="topbar">
+        <span class="status-chip" id="statusChip"><span class="led"></span><span id="statusText">connecting…</span></span>
+        <div class="switch-wrap">
+          <span class="switch-label" id="pauseLabel">TRADING</span>
+          <button class="pause-btn" id="pauseBtn" aria-label="Pause or resume automatic trading"></button>
+        </div>
+      </div>
+
+      <div class="cards" id="cards">
+        <div class="card"><div class="label">Test balance (free USDT)</div><div class="value" id="usdtFree">—</div><div class="hint" id="usdtHint"></div></div>
+        <div class="card"><div class="label">Open positions</div><div class="value" id="openCount">—</div><div class="hint" id="openHint"></div></div>
+        <div class="card"><div class="label">P&amp;L today</div><div class="value" id="pnlToday">—</div><div class="hint" id="pnlTodayHint"></div></div>
+        <div class="card"><div class="label">P&amp;L total</div><div class="value" id="pnlTotal">—</div><div class="hint" id="pnlTotalHint"></div></div>
+      </div>
+
+      <div class="grid2">
+        <div class="panel">
+          <h2>Live price
+            <span class="chart-tabs" id="chartTabs"></span>
+            <span class="right muted mono" id="lastPrice"></span>
+          </h2>
+          <div class="chart-box"><canvas id="priceChart"></canvas></div>
+        </div>
+
+        <div class="panel">
+          <h2>Open positions</h2>
+          <div class="scroll">
+            <table id="positionsTable">
+              <thead><tr><th>Symbol</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Now</th><th class="num">P&amp;L</th><th class="num">Stop / Target</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="footnote muted" id="posEmpty">No open positions.</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Trade log</h2>
+        <div class="scroll">
+          <table id="tradesTable">
+            <thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Side</th><th class="num">Qty</th><th class="num">Price</th><th class="num">USDT</th><th class="num">P&amp;L</th><th>Reason</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="footnote muted" id="tradeEmpty">No trades yet — the agent logs every decision and trade with its reason.</div>
+      </div>
+
+      <div class="panel">
+        <h2>Decision log <span class="right muted" id="tickInfo"></span></h2>
+        <div class="scroll">
+          <table id="decisionsTable">
+            <thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Action</th><th class="num">Price</th><th>Reason</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="footnote">
+        Practice mode on the Binance Spot Testnet (testnet.binance.vision) — every order uses free test money, never real funds.<br>
+        API credentials are read from the environment and are never shown on this page or in the logs.
+      </p>
+    </div>
+
+    <div id="setup" class="setup-card" style="display:none">
+      <h2>🔒 One-time setup needed</h2>
+      <p>This practice trading agent trades <strong>free test money</strong> on the <strong>Binance Spot Testnet</strong> (testnet.binance.vision) — it can never touch real funds, because the testnet address is hard-coded and the agent refuses to start against anything else.</p>
+      <p>To let it place test orders it needs <strong>testnet-only</strong> API credentials. Add these two environment variables:</p>
+      <ol>
+        <li>Create a free account at <code>testnet.binance.vision</code> (it is separate from any real Binance account — sign up with any email you like).</li>
+        <li>On that site, open the <strong>API Key</strong> tab and generate a key pair — you instantly get 10,000 USDT of test money plus test BTC and ETH.</li>
+        <li>Below this project's code, open <strong>Secrets</strong> (or, when hosted, <strong>Manage Site → Hosting → Environment</strong>) and add:
+          <br><code>BINANCE_TESTNET_API_KEY</code> — the testnet key
+          <br><code>BINANCE_TESTNET_API_SECRET</code> — the testnet secret
+        </li>
+        <li>Restart this app. The agent will start trading automatically, no approval needed — on test money only.</li>
+      </ol>
+      <div class="hint-box">
+        💡 The key and secret are read from the environment, never shown on this page, and never printed to the logs. Prices are already streaming from the testnet meanwhile — the setup screen disappears once the two variables exist.
+      </div>
+    </div>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script>
+    /* Dashboard for the practice trading agent (Binance Spot Testnet). */
+    let state = null;
+    let chart = null;
+    let chartSymbol = "BTCUSDT";
+    let switchBusy = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function fmtUsd(v, digits = 2) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+    function fmtNum(v, digits = 6) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      return Number(v).toLocaleString("en-US", { maximumFractionDigits: digits });
+    }
+    function utcTime(ts) {
+      if (!ts) return "—";
+      return new Date(ts * 1000).toISOString().slice(11, 19);
+    }
+    function utcDateTime(ts) {
+      if (!ts) return "—";
+      return new Date(ts * 1000).toISOString().slice(0, 19).replace("T", " ");
+    }
+    function pnlClass(v) { return v > 0 ? "pos" : v < 0 ? "neg" : "muted"; }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function setStatus(kind, text) {
+      const chip = $("statusChip");
+      chip.className = "status-chip" + (kind ? " " + kind : "");
+      $("statusText").textContent = text;
+    }
+
+    function renderBanner(state) {
+      // banner is static: practice mode is always on.
+    }
+
+    function renderSetup(state) {
+      const showSetup = state.mode === "setup";
+      $("setup").style.display = showSetup ? "block" : "none";
+      $("app").style.display = showSetup ? "none" : "block";
+    }
+
+    function renderCards(state) {
+      const usdt = state.usdt_free ?? 0;
+      $("usdtFree").textContent = fmtUsd(usdt) + " USDT";
+      $("usdtHint").textContent = (state.usdt_locked ? `+ ${fmtUsd(state.usdt_locked)} locked · ` : "")
+        + `account value ≈ ${fmtUsd(state.equity_usdt)} USDT`;
+
+      const positions = state.positions || [];
+      $("openCount").textContent = String(positions.length);
+      $("openHint").textContent = positions.length
+        ? positions.map((p) => p.symbol).join(" · ")
+        : "one per coin, 10% of test balance each";
+
+      const pnl = state.pnl || {};
+      const today = pnl.today_total ?? 0;
+      const total = pnl.total ?? 0;
+      $("pnlToday").textContent = (today >= 0 ? "+" : "−") + fmtUsd(Math.abs(today)) + " USDT";
+      $("pnlToday").className = "value " + pnlClass(today);
+      const realizedTxt = `${fmtUsd(pnl.today_realized ?? 0)} realized`;
+      $("pnlTodayHint").textContent = `${realizedTxt} · ${pnl.today_trades || 0} trade${(pnl.today_trades || 0) === 1 ? "" : "s"} today`;
+
+      $("pnlTotal").textContent = (total >= 0 ? "+" : "−") + fmtUsd(Math.abs(total)) + " USDT";
+      $("pnlTotal").className = "value " + pnlClass(total);
+      $("pnlTotalHint").textContent = `${pnl.wins ?? 0} win${(pnl.wins ?? 0) === 1 ? "" : "s"} · ${pnl.losses ?? 0} loss${(pnl.losses ?? 0) === 1 ? "" : "es"} · ${pnl.total_trades ?? 0} trades`;
+    }
+
+    function renderPositions(state) {
+      const rows = (state.positions || []).map((p) => `
+        <tr>
+          <td class="mono">${esc(p.symbol)}</td>
+          <td class="num">${fmtNum(p.qty)}</td>
+          <td class="num">${fmtUsd(p.entry_price)}</td>
+          <td class="num">${fmtUsd(p.current_price)}</td>
+          <td class="num ${pnlClass(p.unrealized_pnl)}">${(p.unrealized_pnl >= 0 ? "+" : "−") + fmtUsd(Math.abs(p.unrealized_pnl))}<br>
+            <span class="muted">${(p.unrealized_pct >= 0 ? "+" : "") + (p.unrealized_pct * 100).toFixed(2)}%</span></td>
+          <td class="num muted">${fmtUsd(p.stop_price)}<br>${fmtUsd(p.take_profit_price)}</td>
+        </tr>`).join("");
+      $("positionsTable").querySelector("tbody").innerHTML = rows || `<tr><td colspan="6" class="muted">No open positions.</td></tr>`;
+    }
+
+    function renderTrades(state) {
+      const trades = state.trades || [];
+      $("tradeEmpty").style.display = trades.length ? "none" : "block";
+      const rows = trades.map((t) => {
+        const side = `<span class="badge ${t.side.toLowerCase()}">${esc(t.side)}</span>`;
+        const pnl = t.side === "SELL"
+          ? `<span class="${pnlClass(t.realized_pnl)}">${(t.realized_pnl >= 0 ? "+" : "−") + fmtUsd(Math.abs(t.realized_pnl))}</span>`
+          : `<span class="muted">open</span>`;
+        return `<tr>
+          <td class="mono muted">${utcDateTime(t.ts)}</td>
+          <td class="mono">${esc(t.symbol)}</td>
+          <td>${side}</td>
+          <td class="num">${fmtNum(t.qty)}</td>
+          <td class="num">${fmtUsd(t.price)}</td>
+          <td class="num">${fmtUsd(t.quote_qty)}</td>
+          <td class="num">${pnl}</td>
+          <td class="muted">${esc(t.reason || "")}</td>
+        </tr>`;
+      }).join("");
+      $("tradesTable").querySelector("tbody").innerHTML = rows;
+    }
+
+    function renderDecisions(state) {
+      const rows = (state.decisions || []).map((d) => `
+        <tr>
+          <td class="mono muted">${utcTime(d.ts)}</td>
+          <td class="mono">${esc(d.symbol || "agent")}</td>
+          <td><span class="badge ${d.action}">${esc(d.action)}</span></td>
+          <td class="num">${fmtUsd(d.price)}</td>
+          <td class="muted">${esc(d.reason || "")}${d.error ? ` <span class="neg">(${esc(d.error)})</span>` : ""}</td>
+        </tr>`).join("");
+      $("decisionsTable").querySelector("tbody").innerHTML = rows || `<tr><td colspan="5" class="muted">Waiting for the first minute tick…</td></tr>`;
+      $("tickInfo").textContent = state.last_tick ? `last strategy tick ${utcTime(state.last_tick)} UTC` : "";
+    }
+
+    function renderChart(state) {
+      const sym = chartSymbol;
+      const candles = (state.candles || {})[sym] || [];
+      const sma = (state.sma || {})[sym] || { fast: [], slow: [] };
+      const prices = (state.prices || {})[sym];
+      $("lastPrice").textContent = prices ? `${sym} ${fmtUsd(prices)}` : `${sym} …`;
+
+      const labels = candles.map((c) => new Date(c[4] * 1000).toISOString().slice(11, 16));
+      const closes = candles.map((c) => c[3]);
+      const buys = (state.trades || []).filter((t) => t.symbol === sym && t.side === "BUY");
+      const sells = (state.trades || []).filter((t) => t.symbol === sym && t.side === "SELL");
+
+      const mkMarkers = (trades, label) => trades.map((t) => ({
+        x: new Date(t.ts * 1000).toISOString().slice(11, 16),
+        y: t.price,
+        label: label,
+        meta: t,
+      }));
+
+      const data = {
+        labels,
+        datasets: [
+          {
+            type: "line",
+            label: `${sym} close`,
+            data: closes,
+            borderColor: "#0b1847",
+            backgroundColor: "rgba(11,24,71,0.06)",
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.15,
+            fill: true,
+            order: 3,
+          },
+          {
+            type: "line",
+            label: "SMA fast (9)",
+            data: sma.fast,
+            borderColor: "#f59e0b",
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.2,
+            order: 2,
+          },
+          {
+            type: "line",
+            label: "SMA slow (21)",
+            data: sma.slow,
+            borderColor: "#6366f1",
+            borderWidth: 1.5,
+            pointRadius: 0,
+            borderDash: [5, 3],
+            tension: 0.2,
+            order: 2,
+          },
+          {
+            type: "scatter",
+            label: "Buy",
+            data: buys.map((t) => ({ x: new Date(t.ts * 1000).toISOString().slice(11, 16), y: t.price })),
+            backgroundColor: "#16a34a",
+            pointRadius: 7,
+            pointStyle: "triangle",
+            rotation: 0,
+            order: 0,
+          },
+          {
+            type: "scatter",
+            label: "Sell",
+            data: sells.map((t) => ({ x: new Date(t.ts * 1000).toISOString().slice(11, 16), y: t.price })),
+            backgroundColor: "#dc2626",
+            pointRadius: 7,
+            pointStyle: "triangle",
+            rotation: 180,
+            order: 0,
+          },
+        ],
+      };
+
+      if (!chart) {
+        chart = new Chart($("priceChart"), {
+          type: "line",
+          data,
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { display: true, labels: { boxWidth: 18, font: { size: 11 } } },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => {
+                    if (ctx.dataset.label === "Buy" || ctx.dataset.label === "Sell") {
+                      const t = ctx.raw.meta || null;
+                      return ctx.dataset.label + " @ " + fmtUsd(ctx.raw.y);
+                    }
+                    return ctx.dataset.label + ": " + fmtUsd(ctx.parsed.y);
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                ticks: { maxTicksLimit: 10, font: { size: 10 } },
+                grid: { display: false },
+              },
+              y: {
+                ticks: { font: { size: 10 } },
+                grid: { color: "#eef1f7" },
+              },
+            },
+          },
+        });
+      } else {
+        chart.data = data;
+        chart.options.scales.x.type = "category";
+        chart.update("none");
+      }
+    }
+
+    function renderTabs(state) {
+      const tabs = $("chartTabs");
+      tabs.innerHTML = "";
+      (state.symbols || ["BTCUSDT", "ETHUSDT"]).forEach((sym) => {
+        const b = document.createElement("button");
+        b.textContent = sym;
+        b.className = sym === chartSymbol ? "active" : "";
+        b.onclick = () => { chartSymbol = sym; render(state); };
+        tabs.appendChild(b);
+      });
+    }
+
+    function render(state) {
+      renderSetup(state);
+      if (state.mode === "setup") {
+        setStatus("err", "setup needed — API credentials missing");
+        return;
+      }
+      setStatus(state.paused ? "paused" : "live", state.paused ? "paused" : "live");
+      renderCards(state);
+      renderPositions(state);
+      renderTrades(state);
+      renderDecisions(state);
+      renderTabs(state);
+      renderChart(state);
+    }
+
+    async function pull() {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        state = await res.json();
+        render(state);
+      } catch (e) {
+        setStatus("err", "dashboard offline — retrying");
+      }
+    }
+
+    $("pauseBtn").addEventListener("click", async () => {
+      if (switchBusy || !state) return;
+      switchBusy = true;
+      const wantPause = !state.paused;
+      $("pauseBtn").classList.toggle("on", false);
+      try {
+        const res = await fetch(wantPause ? "/api/pause" : "/api/resume", { method: "POST" });
+        if (res.ok) state = await res.json();
+        render(state);
+      } catch (e) {
+        setStatus("err", "could not switch — retrying");
+      } finally {
+        switchBusy = false;
+      }
+    });
+
+    function renderSwitch(state) {
+      const trading = !state.paused;
+      $("pauseBtn").classList.toggle("on", trading);
+      $("pauseLabel").textContent = trading ? "TRADING" : "PAUSED";
+      $("pauseLabel").style.color = trading ? "#16a34a" : "#d97706";
+      $("statusText").textContent = trading ? "live — automatic trading" : "paused";
+    }
+
+    // render also drives the pause/resume switch
+    const baseRender = render;
+    render = function (s) { baseRender(s); renderSwitch(s); };
+
+    pull();
+    setInterval(pull, 5000);
+  </script>
+</body>
+</html>
