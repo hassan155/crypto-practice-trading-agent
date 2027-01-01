@@ -8,10 +8,8 @@ automatically, as a direct push with a real commit message describing what
 changed, right after NOVA checks the app still runs. NOVA does this on every
 change from now on without being asked again.
 
-A standing rule saying the same is also saved in the project's memory (the
-Memory panel), and the equivalent is configured in `.nova/settings.json`
-(`git.auto_commit` and `git.auto_push` to `true`) wherever NOVA keeps that
-file for this project.
+This is carried by a standing rule in the project's memory (the Memory
+panel), which NOVA follows on every change to this project.
 
 ## Standing rules that already exist
 
